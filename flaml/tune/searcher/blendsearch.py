@@ -25,6 +25,7 @@ import logging
 
 from .. import INCUMBENT_RESULT
 from .._objectives import (
+    _as_python_number,
     _check_metric_constraints,
     _lexico_best_index,
     _metric_constraint_violations,
@@ -572,7 +573,8 @@ class BlendSearch(Searcher):
         metric_constraint_unknown = False
         if result and not error and self._metric_constraints and FLOW2._valid_objective(result.get(self._metric)):
             # account for metric constraints if any
-            objective = result[self._metric]
+            # NumPy scalars such as float16 would overflow in the arithmetic below
+            objective = _as_python_number(result[self._metric])
             # the largest penalty term, for a missing or infinite value. It is the same for every trial,
             # so a trial with a worse objective and a larger violation never scores better, and it keeps
             # the penalized objective finite. A violating trial can then still score better than a

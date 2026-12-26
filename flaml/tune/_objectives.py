@@ -20,14 +20,32 @@ def _is_valid_score(value, *, finite=True):
         return False
 
 
-def _scalar(value):
-    """``value``, or its ``.item()`` if it is a 0-d array."""
-    if getattr(value, "shape", None) == () and hasattr(value, "item"):
+def _as_python_number(value):
+    """A NumPy scalar or one-element array as the equivalent Python number, anything else unchanged."""
+    # an object array hands back the object it holds, which is unwrapped in turn; an array may contain itself,
+    # so the arrays seen are kept (their ids stay unique) and the walk stops at the first one met again
+    seen = []
+    while isinstance(value, np.ndarray) and value.size == 1:
+        if np.ma.is_masked(value) or any(value is earlier for earlier in seen):
+            # a masked (missing) value is not a zero: keep it masked
+            return value
+        seen.append(value)
         value = value.item()
-        if isinstance(value, np.longdouble):
-            # it has no Python type and can't be compared with a Decimal or a Fraction, but on some
-            # platforms it has more digits than a float, which only a Fraction keeps
-            return Fraction(*value.as_integer_ratio()) if np.isfinite(value) else float(value)
+    if isinstance(value, np.generic):
+        # one conversion: a type with no Python equivalent (np.longdouble) hands back a NumPy scalar again
+        value = value.item()
+    return value
+
+
+def _scalar(value):
+    """``value``, or the number that a 0-d or one-element array holds. A masked value stays masked."""
+    value = _as_python_number(value)
+    if getattr(value, "shape", None) == () and hasattr(value, "item") and not np.ma.is_masked(value):
+        value = value.item()
+    if isinstance(value, np.longdouble):
+        # it has no Python type and can't be compared with a Decimal or a Fraction, but on some
+        # platforms it has more digits than a float, which only a Fraction keeps
+        return Fraction(*value.as_integer_ratio()) if np.isfinite(value) else float(value)
     return value
 
 
@@ -113,7 +131,8 @@ def _metric_constraint_violations(result, metric_constraints):
     looked up under ``metric_for_logging``, where AutoML reports the metrics of a custom
     metric function, except for ``pred_time``, which it reports in the result itself. NaN
     can't satisfy a constraint, so its violation is ``inf``. The entry is None when the
-    result has no numeric value for the metric. A 0-d array value is read with ``.item()``.
+    result has no numeric value for the metric. A 0-d or one-element array is read as the number
+    it holds. A constraint is skipped, with a violation of 0, if the value is masked or an array holding None.
     """
     _check_metric_constraints(metric_constraints)
     result = flatten_dict(result or {})
@@ -124,9 +143,13 @@ def _metric_constraint_violations(result, metric_constraints):
         names = [f"metric_for_logging/{name}", name]
         if name == "pred_time":
             names.reverse()
-        value = _scalar(result.get(names[0], result.get(names[1])))
+        reported = result.get(names[0], result.get(names[1]))
+        value = _scalar(reported)
         kind = _real_kind(value)
-        if kind is None:
+        if np.ma.is_masked(value) or (value is None and isinstance(reported, np.ndarray)):
+            # reported as missing, so the constraint is not checked
+            violations.append(0)
+        elif kind is None:
             violations.append(None)
         elif kind == "nan":
             violations.append(math.inf)

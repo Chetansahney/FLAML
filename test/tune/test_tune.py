@@ -1695,6 +1695,20 @@ def test_lexico_objectives_given_to_tune_run_reach_the_searcher():
         run(CFO(metric="f1", lexico_objectives=lexico()), None, metric="f1", mode="max")
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.float32, object])
+def test_one_element_arrays_are_read_as_numbers(dtype):
+    # both as the reported value and as the threshold
+    from flaml.tune._objectives import _metric_constraint_violations
+
+    def violations(value, sign, threshold):
+        constraint = ("m", sign, np.array([threshold], dtype=dtype))
+        return _metric_constraint_violations({"m": np.array([[value]], dtype=dtype)}, [constraint])
+
+    assert violations(0, "<=", 1) == [-1]
+    assert violations(0, ">=", 1) == [1]
+    assert violations(1, ">=", 1) == [0]
+
+
 if __name__ == "__main__":
     test_nested_run()
     test_nested_space()
