@@ -9,6 +9,23 @@ from numbers import Number, Rational, Real
 import numpy as np
 
 
+def _as_python_number(value):
+    """A NumPy scalar or one-element array as the equivalent Python number, anything else unchanged."""
+    # an object array hands back the object it holds, which is unwrapped in turn; an array may contain itself,
+    # so the arrays seen are kept (their ids stay unique) and the walk stops at the first one met again
+    seen = []
+    while isinstance(value, np.ndarray) and value.size == 1:
+        if np.ma.is_masked(value) or any(value is earlier for earlier in seen):
+            # a masked (missing) value is not a zero: keep it masked
+            return value
+        seen.append(value)
+        value = value.item()
+    if isinstance(value, np.generic):
+        # one conversion: a type with no Python equivalent (np.longdouble) hands back a NumPy scalar again
+        value = value.item()
+    return value
+
+
 def _constraint_value(result, metric):
     """The value of ``metric`` in a trial result that a metric constraint checks, None if there isn't one.
 
@@ -16,7 +33,17 @@ def _constraint_value(result, metric):
     are: one can log the validation loss, and return another "val_loss" to minimize. ``pred_time`` is only
     read from the result itself, which always has it. A nested metric is named like "group/metric". Ray Tune
     gives its searchers flattened results, with names such as "metric_for_logging/val_loss".
+
+    A one-element array is read as the number it holds. A masked value, or an array holding None, is a missing one.
     """
+    value = _reported_value(result, metric)
+    if isinstance(value, np.ndarray):
+        value = _as_python_number(value)
+        return None if np.ma.is_masked(value) else value
+    return value
+
+
+def _reported_value(result, metric):
     value = result.get(metric)
     if metric == "pred_time":
         return value
@@ -71,7 +98,10 @@ def _to_python_number(value):
 
     NumPy arithmetic can overflow, e.g. for np.int32(0) and the large denominator of 0.9, and raises for
     some Decimal and Fraction values. np.timedelta64 is an integer subclass, but must keep its unit.
+    A one-element array, e.g. as the threshold of a constraint, is read as the number it holds.
     """
+    if isinstance(value, np.ndarray):
+        value = _as_python_number(value)
     if isinstance(value, np.longdouble):
         # on some platforms it has more digits than a float, and Python has no float type for them
         return Fraction(*value.as_integer_ratio()) if np.isfinite(value) else float(value)

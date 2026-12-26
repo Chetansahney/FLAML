@@ -28,6 +28,7 @@ import logging
 
 from .. import INCUMBENT_RESULT
 from .._objectives import (
+    _as_python_number,
     _compare,
     _constraint_value,
     _is_valid_score,
@@ -565,7 +566,7 @@ class BlendSearch(Searcher):
         intermediate result as its incumbent.
         """
         # the penalty is a float, which e.g. a Decimal loss doesn't mix with
-        objective = float(result[self._metric])
+        objective = float(_as_python_number(result[self._metric]))
         satisfied = True
         for i, (metric_constraint, sign, threshold) in enumerate(self._metric_constraints):
             value = _constraint_value(result, metric_constraint)

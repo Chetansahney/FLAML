@@ -981,6 +981,20 @@ def test_pred_time_limit_does_not_change_metric_constraints():
         assert automl.metric_constraints == [("pred_time", "<=", 1e-3)]
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.float32, object])
+def test_one_element_arrays_are_read_as_numbers(dtype):
+    # both as the reported value and as the threshold
+    from flaml.automl.state import satisfies_metric_constraints
+
+    def satisfied(value, sign, threshold):
+        constraint = ("m", sign, np.array([threshold], dtype=dtype))
+        return satisfies_metric_constraints({"m": np.array([[value]], dtype=dtype)}, [constraint])
+
+    assert satisfied(0, "<=", 1)
+    assert not satisfied(0, ">=", 1)
+    assert satisfied(1, ">=", 1)
+
+
 if __name__ == "__main__":
     test_metric_constraints()
     test_metric_constraints_custom()
